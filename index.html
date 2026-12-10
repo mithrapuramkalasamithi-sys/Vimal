@@ -15,7 +15,6 @@
     width: 100vw;
   }
 
-  /* Hide Powered by Netlify badge if injected */
   a[href*="netlify.com"],
   [class*="powered-by-netlify"],
   [id*="powered-by-netlify"] {
@@ -40,7 +39,7 @@
   .subtle-hint {
     font-size: 0.8rem;
     letter-spacing: 2px;
-    color: rgba(255, 255, 255, 0.14);
+    color: rgba(255, 255, 255, 0.22);
     text-transform: uppercase;
     pointer-events: none;
     text-align: center;
@@ -57,20 +56,6 @@
     background-color: transparent;
     transition: background-color 0.2s;
     z-index: 20;
-  }
-
-  #secret-grid {
-    position: absolute;
-    top: 0; left: 0; width: 100%; height: 100%;
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    grid-template-rows: repeat(5, 1fr);
-    z-index: 10;
-  }
-  .grid-zone {
-    width: 100%;
-    height: 100%;
-    background: transparent;
   }
 
   /* --- 2. SPECTATOR STRAIGHT-LINE SPREAD & PROJECT SCREEN (?mode=view) --- */
@@ -204,20 +189,18 @@
 </head>
 <body>
 
-  <!-- PERFORMER VIEW: STRICT 52-CARD HANDS-FREE VOICE + BACKUP GRID -->
+  <!-- PERFORMER VIEW: VOICE ONLY (NO ACCIDENTAL TOUCH CARD CHANGE) -->
   <div id="performer-view">
     <div class="subtle-hint" id="voice-status">Listening...</div>
-    <div id="secret-grid"></div>
   </div>
 
-  <!-- SPECTATOR VIEW: OPENED VIA PRINTED QR -->
+  <!-- SPECTATOR VIEW: OPENED WITH ?mode=view -->
   <div id="spectator-view">
     <div class="table-felt-texture"></div>
     <div class="status-banner" id="banner-text">52 Cards Spread in Line...</div>
     <div id="deck-line"></div>
   </div>
 
-  <!-- Shared status pixel -->
   <div id="status-pixel"></div>
 
 <script>
@@ -241,7 +224,7 @@
   const pixel = document.getElementById('status-pixel');
   const voiceStatus = document.getElementById('voice-status');
   let lastLockTime = 0;
-  const COOLDOWN_MS = 1500;
+  const COOLDOWN_MS = 1800;
   let lastSentCard = null;
   let lastSentTime = 0;
 
@@ -254,7 +237,6 @@
     if (!VALID_52_CARDS.has(cardCode)) return;
 
     const now = Date.now();
-    // Avoid duplicate trigger of the exact same card within 2.5s, but allow new cards quickly
     if (cardCode === lastSentCard && (now - lastSentTime) < 2500) return;
     if ((now - lastLockTime) < COOLDOWN_MS) return;
 
@@ -269,7 +251,7 @@
     .then(() => {
       flashPixel('#007aff');
       if (!isSpectator && voiceStatus) {
-        voiceStatus.innerText = `Sent: ${cardCode}`;
+        voiceStatus.innerText = `SENT: ${cardCode}`;
       }
     })
     .catch(err => console.error(err));
@@ -323,11 +305,10 @@
     return VALID_52_CARDS.has(candidateCode) ? candidateCode : null;
   }
 
-  // Continuous voice recognition with reliable restart
   function initVoiceRecognition() {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) {
-      if (!isSpectator && voiceStatus) voiceStatus.innerText = 'Touch Grid Ready';
+      if (!isSpectator && voiceStatus) voiceStatus.innerText = 'Voice Not Supported';
       return;
     }
 
@@ -350,7 +331,9 @@
 
     recognition.onstart = () => {
       isRunning = true;
-      if (!isSpectator && voiceStatus) voiceStatus.innerText = 'Listening';
+      if (!isSpectator && voiceStatus && !voiceStatus.innerText.startsWith('SENT:')) {
+        voiceStatus.innerText = 'Listening...';
+      }
     };
 
     recognition.onresult = (event) => {
@@ -390,34 +373,10 @@
     }, { once: true });
   }
 
-  initVoiceRecognition();
-
+  // Only start mic on Performer screen (not on Spectator view)
   if (!isSpectator) {
     document.getElementById('performer-view').style.display = 'flex';
-
-    // Backup invisible touch grid
-    let selectedSuit = null;
-    const grid = document.getElementById('secret-grid');
-    for (let i = 0; i < 20; i++) {
-      const zone = document.createElement('div');
-      zone.className = 'grid-zone';
-      zone.addEventListener('click', () => {
-        if (i === 19) {
-          selectedSuit = null;
-          flashPixel('#ff3b30');
-          return;
-        }
-        if (!selectedSuit) {
-          selectedSuit = SUITS[i % 4].code;
-          flashPixel('#34c759');
-        } else {
-          let rankIdx = i > 12 ? i % 13 : i;
-          sendCardToCloud(`${RANKS[rankIdx]}-${selectedSuit}`);
-          selectedSuit = null;
-        }
-      });
-      grid.appendChild(zone);
-    }
+    initVoiceRecognition();
   }
 
   if (isSpectator) {
@@ -557,7 +516,6 @@
     listenForCard();
   }
 
-  // Hide "Powered by Netlify" badge if injected into DOM
   function hideNetlifyBadge() {
     document.querySelectorAll('a, div, span, footer').forEach(el => {
       const txt = (el.innerText || '').trim().toLowerCase();
