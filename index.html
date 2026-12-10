@@ -27,7 +27,7 @@
 
   /* --- 1. PERFORMER HANDS-FREE VOICE VIEW --- */
   #performer-view {
-    display: flex;
+    display: none;
     flex-direction: column;
     align-items: center;
     justify-content: center;
@@ -143,7 +143,7 @@
     height: 100%;
     border-radius: 3px;
     background-color: #8b1e24;
-    background-image: 
+    background-image:
       repeating-linear-gradient(45deg, rgba(255,255,255,0.14) 0px, rgba(255,255,255,0.14) 2px, transparent 2px, transparent 5px),
       repeating-linear-gradient(-45deg, rgba(255,255,255,0.14) 0px, rgba(255,255,255,0.14) 2px, transparent 2px, transparent 5px);
     border: 1px solid #f5d0d2;
@@ -207,7 +207,6 @@
   <!-- PERFORMER VIEW: STRICT 52-CARD HANDS-FREE VOICE + BACKUP GRID -->
   <div id="performer-view">
     <div class="subtle-hint" id="voice-status">Listening...</div>
-    <div id="status-pixel"></div>
     <div id="secret-grid"></div>
   </div>
 
@@ -217,6 +216,9 @@
     <div class="status-banner" id="banner-text">52 Cards Spread in Line...</div>
     <div id="deck-line"></div>
   </div>
+
+  <!-- Shared status pixel works in both modes -->
+  <div id="status-pixel"></div>
 
 <script>
   const CHANNEL_ID = "mentalist_deck_live_98472";
@@ -236,123 +238,138 @@
   const VALID_52_CARDS = new Set();
   SUITS.forEach(s => RANKS.forEach(r => VALID_52_CARDS.add(`${r}-${s.code}`)));
 
-  if (!isSpectator) {
-    document.getElementById('performer-view').style.display = 'flex';
+  const pixel = document.getElementById('status-pixel');
+  const voiceStatus = document.getElementById('voice-status');
+  let lastLockTime = 0;
+  const COOLDOWN_MS = 5000;
 
-    const pixel = document.getElementById('status-pixel');
-    const voiceStatus = document.getElementById('voice-status');
-    let lastLockTime = 0;
-    const COOLDOWN_MS = 5000;
+  function flashPixel(color) {
+    pixel.style.backgroundColor = color;
+    setTimeout(() => { pixel.style.backgroundColor = 'transparent'; }, 700);
+  }
 
-    function flashPixel(color) {
-      pixel.style.backgroundColor = color;
-      setTimeout(() => { pixel.style.backgroundColor = 'transparent'; }, 700);
+  function sendCardToCloud(cardCode) {
+    if (!VALID_52_CARDS.has(cardCode)) return;
+
+    const now = Date.now();
+    if ((now - lastLockTime) < COOLDOWN_MS) return;
+    lastLockTime = now;
+
+    fetch(NTFY_URL, {
+      method: 'POST',
+      body: JSON.stringify({ card: cardCode, ts: now })
+    })
+    .then(() => flashPixel('#007aff'))
+    .catch(err => console.error(err));
+  }
+
+  function parseStrict52Card(transcript) {
+    const raw = transcript.toLowerCase();
+    const cleaned = raw.replace(/[^a-z0-9\u0D00-\u0D7F\s]/g, ' ');
+    const tokens = cleaned.split(/\s+/).filter(Boolean);
+
+    let foundSuit = null;
+    if (/\b(hearts?|hart|ഹാർട്ട്|ഹാർട്ട്സ്)\b/i.test(cleaned)) {
+      foundSuit = 'H';
+    } else if (/\b(diamonds?|diamond|ഡയമണ്ട്|ഡയമണ്ട്സ്)\b/i.test(cleaned)) {
+      foundSuit = 'D';
+    } else if (/\b(clubs?|club|ക്ലബ്|ക്ലബ്ബ്|ക്ലബ്സ്)\b/i.test(cleaned)) {
+      foundSuit = 'C';
+    } else if (/\b(spades?|spade|സ്പേഡ്|സ്പേഡ്സ്)\b/i.test(cleaned)) {
+      foundSuit = 'S';
     }
 
-    function sendCardToCloud(cardCode) {
-      if (!VALID_52_CARDS.has(cardCode)) return;
+    if (!foundSuit) return null;
 
-      const now = Date.now();
-      if ((now - lastLockTime) < COOLDOWN_MS) return;
-      lastLockTime = now;
+    const rankTokenMap = {
+      'a': 'A', 'ace': 'A', 'ഏസ്': 'A',
+      '2': '2', 'two': '2', 'രണ്ട്': '2', 'രണ്ടു': '2',
+      '3': '3', 'three': '3', 'മൂന്ന്': '3', 'മൂന്നു': '3',
+      '4': '4', 'four': '4', 'നാല്': '4', 'നാലു': '4',
+      '5': '5', 'five': '5', 'അഞ്ച്': '5', 'അഞ്ചു': '5',
+      '6': '6', 'six': '6', 'ആറ്': '6', 'ആറു': '6',
+      '7': '7', 'seven': '7', 'ഏഴ്': '7', 'ഏഴു': '7',
+      '8': '8', 'eight': '8', 'എട്ട്': '8', 'എട്ടു': '8',
+      '9': '9', 'nine': '9', 'ഒൻപത്': '9', 'ഒമ്പത്': '9',
+      '10': '10', 'ten': '10', 'പത്ത്': '10', 'പത്തു': '10',
+      'j': 'J', 'jack': 'J', 'ജാക്ക്': 'J',
+      'q': 'Q', 'queen': 'Q', 'ക്വീൻ': 'Q', 'റാണി': 'Q',
+      'k': 'K', 'king': 'K', 'കിംഗ്': 'K', 'രാജാവ്': 'K'
+    };
 
-      fetch(NTFY_URL, {
-        method: 'POST',
-        body: JSON.stringify({ card: cardCode, ts: now })
-      })
-      .then(() => flashPixel('#007aff'))
-      .catch(err => console.error(err));
-    }
-
-    function parseStrict52Card(transcript) {
-      const raw = transcript.toLowerCase();
-      const cleaned = raw.replace(/[^a-z0-9\u0D00-\u0D7F\s]/g, ' ');
-      const tokens = cleaned.split(/\s+/).filter(Boolean);
-
-      let foundSuit = null;
-      if (/\b(hearts?|hart|ഹാർട്ട്|ഹാർട്ട്സ്)\b/i.test(cleaned)) {
-        foundSuit = 'H';
-      } else if (/\b(diamonds?|diamond|ഡയമണ്ട്|ഡയമണ്ട്സ്)\b/i.test(cleaned)) {
-        foundSuit = 'D';
-      } else if (/\b(clubs?|club|ക്ലബ്|ക്ലബ്ബ്|ക്ലബ്സ്)\b/i.test(cleaned)) {
-        foundSuit = 'C';
-      } else if (/\b(spades?|spade|സ്പേഡ്|സ്പേഡ്സ്)\b/i.test(cleaned)) {
-        foundSuit = 'S';
+    let foundRank = null;
+    for (const tok of tokens) {
+      if (rankTokenMap[tok]) {
+        foundRank = rankTokenMap[tok];
+        break;
       }
-
-      if (!foundSuit) return null;
-
-      const rankTokenMap = {
-        'a': 'A', 'ace': 'A', 'ഏസ്': 'A',
-        '2': '2', 'two': '2', 'രണ്ട്': '2', 'രണ്ടു': '2',
-        '3': '3', 'three': '3', 'മൂന്ന്': '3', 'മൂന്നു': '3',
-        '4': '4', 'four': '4', 'നാല്': '4', 'നാലു': '4',
-        '5': '5', 'five': '5', 'അഞ്ച്': '5', 'അഞ്ചു': '5',
-        '6': '6', 'six': '6', 'ആറ്': '6', 'ആറു': '6',
-        '7': '7', 'seven': '7', 'ഏഴ്': '7', 'ഏഴു': '7',
-        '8': '8', 'eight': '8', 'എട്ട്': '8', 'എട്ടു': '8',
-        '9': '9', 'nine': '9', 'ഒൻപത്': '9', 'ഒമ്പത്': '9',
-        '10': '10', 'ten': '10', 'പത്ത്': '10', 'പത്തു': '10',
-        'j': 'J', 'jack': 'J', 'ജാക്ക്': 'J',
-        'q': 'Q', 'queen': 'Q', 'ക്വീൻ': 'Q', 'റാണി': 'Q',
-        'k': 'K', 'king': 'K', 'കിംഗ്': 'K', 'രാജാവ്': 'K'
-      };
-
-      let foundRank = null;
-      for (const tok of tokens) {
-        if (rankTokenMap[tok]) {
-          foundRank = rankTokenMap[tok];
-          break;
-        }
-      }
-
-      if (!foundRank) return null;
-
-      const candidateCode = `${foundRank}-${foundSuit}`;
-      return VALID_52_CARDS.has(candidateCode) ? candidateCode : null;
     }
 
+    if (!foundRank) return null;
+
+    const candidateCode = `${foundRank}-${foundSuit}`;
+    return VALID_52_CARDS.has(candidateCode) ? candidateCode : null;
+  }
+
+  // Enable voice recognition regardless of ?mode=view
+  function initVoiceRecognition() {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (SpeechRecognition) {
-      const recognition = new SpeechRecognition();
-      recognition.lang = 'en-US';
-      recognition.continuous = true;
-      recognition.interimResults = true;
+    if (!SpeechRecognition) {
+      if (!isSpectator && voiceStatus) voiceStatus.innerText = 'Touch Grid Ready';
+      return;
+    }
 
-      let shouldListen = true;
+    const recognition = new SpeechRecognition();
+    recognition.lang = 'en-US';
+    recognition.continuous = true;
+    recognition.interimResults = true;
 
-      recognition.onstart = () => {
-        voiceStatus.innerText = 'Listening';
-      };
+    let shouldListen = true;
 
-      recognition.onresult = (event) => {
-        for (let i = event.resultIndex; i < event.results.length; i++) {
-          const phrase = event.results[i][0].transcript;
-          const cardCode = parseStrict52Card(phrase);
-          if (cardCode) {
-            sendCardToCloud(cardCode);
-          }
+    recognition.onstart = () => {
+      if (!isSpectator && voiceStatus) voiceStatus.innerText = 'Listening';
+    };
+
+    recognition.onresult = (event) => {
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const phrase = event.results[i][0].transcript;
+        const cardCode = parseStrict52Card(phrase);
+        if (cardCode) {
+          sendCardToCloud(cardCode);
         }
-      };
+      }
+    };
 
-      recognition.onerror = () => {};
-
-      recognition.onend = () => {
-        if (shouldListen) {
-          setTimeout(() => {
-            try { recognition.start(); } catch (e) {}
-          }, 250);
-        }
-      };
-
-      try {
-        recognition.start();
-      } catch (e) {
+    recognition.onerror = (e) => {
+      if (!isSpectator && voiceStatus && e.error === 'not-allowed') {
         voiceStatus.innerText = 'Tap if Mic Blocked';
       }
-    } else {
-      voiceStatus.innerText = 'Touch Grid Ready';
+    };
+
+    recognition.onend = () => {
+      if (shouldListen) {
+        setTimeout(() => {
+          try { recognition.start(); } catch (e) {}
+        }, 250);
+      }
+    };
+
+    try {
+      recognition.start();
+    } catch (e) {
+      if (!isSpectator && voiceStatus) voiceStatus.innerText = 'Tap if Mic Blocked';
     }
+
+    // Fallback tap to start mic if browser requires a user gesture
+    document.addEventListener('click', () => {
+      try { recognition.start(); } catch (e) {}
+    }, { once: true });
+  }
+
+  initVoiceRecognition();
+
+  if (!isSpectator) {
+    document.getElementById('performer-view').style.display = 'flex';
 
     // Backup invisible touch grid
     let selectedSuit = null;
